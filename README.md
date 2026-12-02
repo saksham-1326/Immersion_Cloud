@@ -69,18 +69,22 @@ Saksham Sharma
 
 
 
-
 # ==================================================
 # JENKINS INSTALLATION
 # ==================================================
 
 sudo dnf update -y
+
 sudo dnf install java-21-amazon-corretto -y
+
 java -version
 
 sudo wget -O /etc/yum.repos.d/jenkins.repo https://pkg.jenkins.io/rpm-stable/jenkins.repo
+
 sudo rpm --import https://pkg.jenkins.io/rpm-stable/jenkins.io-2026.key
+
 sudo dnf install jenkins -y
+
 sudo dnf install git -y
 
 # Configure Jenkins port 8081
@@ -90,13 +94,17 @@ sudo mkdir -p /etc/systemd/system/jenkins.service.d
 printf '[Service]\nEnvironment="JENKINS_PORT=8081"\n' | sudo tee /etc/systemd/system/jenkins.service.d/override.conf
 
 sudo systemctl daemon-reload
+
 sudo systemctl enable jenkins
+
 sudo systemctl start jenkins
+
 sudo systemctl status jenkins
 
 # Press q to exit status
 
 sudo ss -lntp | grep 8081
+
 sudo cat /var/lib/jenkins/secrets/initialAdminPassword
 
 # Open http://EC2-PUBLIC-IP:8081
@@ -109,7 +117,9 @@ sudo cat /var/lib/jenkins/secrets/initialAdminPassword
 # ==================================================
 
 # Create GitHub repository: GLA-Saksham-Portal
+
 # Create index.html and Jenkinsfile in GitHub
+
 # Jenkins Dashboard > New Item > Pipeline
 # Enter name: GLA-Saksham-Portal
 # Definition: Pipeline script from SCM
@@ -118,12 +128,10 @@ sudo cat /var/lib/jenkins/secrets/initialAdminPassword
 # Branch Specifier: */main
 # Script Path: Jenkinsfile
 # Apply > Save > Build Now
+
 # Verify Checkout, Build, Test and SUCCESS
 
-# If built-in node is offline:
-# Manage Jenkins > Nodes > Configure Monitors
-# If caused by low temp space, set threshold to 100MB
-# Refresh and bring node online
+# Take screenshots
 
 
 # ==================================================
@@ -131,16 +139,21 @@ sudo cat /var/lib/jenkins/secrets/initialAdminPassword
 # ==================================================
 
 sudo dnf install docker -y
+
 sudo systemctl start docker
+
 sudo systemctl enable docker
+
 docker --version
 
 sudo usermod -aG docker ec2-user
+
 newgrp docker
 
 docker ps
 
 mkdir -p ~/GLA-Saksham-Portal
+
 cd ~/GLA-Saksham-Portal
 
 nano index.html
@@ -154,9 +167,11 @@ nano Dockerfile
 # Ctrl+O > Enter > Ctrl+X
 
 ls
+
 cat Dockerfile
 
 docker build -t gla-saksham-portal .
+
 docker images
 
 
@@ -168,17 +183,22 @@ docker run -d --name gla-portal-container -p 8080:80 gla-saksham-portal
 
 docker ps
 
+curl http://localhost:8080
+
 # Open http://EC2-PUBLIC-IP:8080
 # Take browser screenshot before stopping container
 
-curl http://localhost:8080
-
 docker ps
+
 docker stop gla-portal-container
+
 docker ps -a
 
 docker rm gla-portal-container
+
 docker ps -a
+
+docker images
 
 # Do not delete the Docker image
 
@@ -188,6 +208,7 @@ docker ps -a
 # ==================================================
 
 docker network create gla-network
+
 docker network ls
 
 docker run -dit --name gla-web --network gla-network nginx
@@ -212,108 +233,158 @@ docker exec gla-client wget -qO- http://gla-web
 # Check EC2 resources
 
 free -h
+
 nproc
+
 df -h
 
-# Stop Jenkins and previous containers to free RAM
+docker --version
 
-sudo systemctl stop jenkins
-docker stop gla-web gla-client
+docker ps
 
-# Install Minikube
+docker images
+
+# Do not stop Jenkins or previous Docker containers
+
+# Install Minikube using RPM
 
 cd ~
 
-curl -LO https://storage.googleapis.com/minikube/releases/latest/minikube-linux-amd64
+curl -LO https://storage.googleapis.com/minikube/releases/latest/minikube-latest.x86_64.rpm
 
-sudo install minikube-linux-amd64 /usr/local/bin/minikube
+sudo rpm -Uvh minikube-latest.x86_64.rpm
 
 minikube version
 
-# Install kubectl
+# Configure Minikube Docker driver
 
-curl -LO "https://dl.k8s.io/release/$(curl -L -s https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl"
-
-sudo install -m 0755 kubectl /usr/local/bin/kubectl
-
-kubectl version --client
+minikube config set driver docker
 
 # Start Minikube
 
-minikube start --driver=docker
+minikube start --driver=docker --cpus=2 --memory=3072 --disk-size=20g
 
 minikube status
-kubectl cluster-info
+
+minikube kubectl -- get nodes
+
+# Configure kubectl alias
+
+echo 'alias kubectl="minikube kubectl --"' >> ~/.bashrc
+
+source ~/.bashrc
+
 kubectl get nodes
 
-# Load locally created Docker image
+kubectl cluster-info
+
+# Load previously created Docker image
 
 docker images
+
 minikube image load gla-saksham-portal:latest
+
 minikube image ls
 
 # Create Kubernetes deployment
 
-kubectl create deployment gla-portal-deployment --image=gla-saksham-portal:latest
+cd ~/GLA-Saksham-Portal
 
-kubectl patch deployment gla-portal-deployment -p '{"spec":{"template":{"spec":{"containers":[{"name":"gla-saksham-portal","imagePullPolicy":"Never"}]}}}}'
+nano deployment.yaml
 
-# Create two replicas
+# Paste deployment.yaml content
+# Ctrl+O > Enter > Ctrl+X
 
-kubectl scale deployment gla-portal-deployment --replicas=2
+cat deployment.yaml
+
+kubectl apply -f deployment.yaml
 
 kubectl rollout status deployment/gla-portal-deployment
 
 kubectl get deployments
+
 kubectl get pods
+
+kubectl get replicasets
+
+kubectl describe deployment gla-portal-deployment
 
 # Automatically describe the first application pod
 
 kubectl describe pod $(kubectl get pods -l app=gla-portal-deployment -o jsonpath='{.items[0].metadata.name}')
+
+# Verify that both pods are Running
+# Verify deployment shows 2/2 READY
+# Take screenshots
 
 
 # ==================================================
 # Q6: KUBERNETES SERVICE AND ACCESS (5 MARKS)
 # ==================================================
 
-kubectl expose deployment gla-portal-deployment --type=NodePort --port=80
+nano service.yaml
+
+# Paste service.yaml content
+# Ctrl+O > Enter > Ctrl+X
+
+cat service.yaml
+
+kubectl apply -f service.yaml
 
 kubectl get services
 
-kubectl describe service gla-portal-deployment
+kubectl describe service gla-portal-service
 
-minikube service gla-portal-deployment --url
+kubectl get endpoints gla-portal-service
 
-# Automatically use the correct NodePort
+# Get Minikube service URL
 
-curl $(minikube service gla-portal-deployment --url)
+minikube service gla-portal-service --url
 
-# Port forwarding
+# Automatically test assigned NodePort
 
-kubectl port-forward --address 0.0.0.0 service/gla-portal-deployment 8080:80
+curl $(minikube service gla-portal-service --url)
+
+# Port forwarding on port 8082
+
+kubectl port-forward --address 0.0.0.0 service/gla-portal-service 8082:80
 
 # KEEP TERMINAL RUNNING
 # DO NOT PRESS CTRL+C
-# Open http://EC2-PUBLIC-IP:8080
+
+# Open http://EC2-PUBLIC-IP:8082
+
 # Take final browser screenshot
 
+
 # ==================================================
+# COMPLETE ASSIGNMENT - 40 MARKS
+# ==================================================
+
+# COMPLETE ASSIGNMENT
+# ==================================================
+
+
+
+
+
 
 
 
 <!DOCTYPE html>
 <html>
 <head>
-    <title>Student Portal</title>
+    <title>GLA Student Portal</title>
 </head>
 <body>
-    <h1>GLA University</h1>
+    <h1>Welcome to GLA University</h1>
     <h2>Student Portal</h2>
-    <p>Student Name: Saksham Sharma</p>
-    <p>University Roll Number: YOUR_ROLL_NUMBER</p>
-    <p>Welcome to GLA Student Portal</p>
+    <p>Name: Saksham Sharma</p>
+    <p>Roll Number: 241501895</p>
 </body>
 </html>
+
+
 
 
 
@@ -322,15 +393,10 @@ kubectl port-forward --address 0.0.0.0 service/gla-portal-deployment 8080:80
 pipeline {
     agent any
 
-    options {
-        skipDefaultCheckout(true)
-    }
-
     stages {
         stage('Checkout') {
             steps {
                 checkout scm
-                echo 'Source code retrieved successfully'
             }
         }
 
@@ -338,7 +404,7 @@ pipeline {
             steps {
                 sh 'mkdir -p build'
                 sh 'cp index.html build/'
-                echo 'Build completed successfully'
+                echo 'Build Successful'
             }
         }
 
@@ -346,7 +412,7 @@ pipeline {
             steps {
                 sh 'test -f build/index.html'
                 sh 'grep -q "Student Portal" build/index.html'
-                echo 'Testing completed successfully'
+                echo 'Test Successful'
             }
         }
     }
@@ -356,12 +422,53 @@ pipeline {
 
 
 
-Dockerfile
-
 FROM nginx:alpine
 COPY index.html /usr/share/nginx/html/index.html
 EXPOSE 80
 
 
-# COMPLETE ASSIGNMENT
-# ==================================================
+
+
+
+
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gla-portal-deployment
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: gla-portal-deployment
+  template:
+    metadata:
+      labels:
+        app: gla-portal-deployment
+    spec:
+      containers:
+        - name: student-portal
+          image: gla-saksham-portal:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 80
+
+
+
+
+
+
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: gla-portal-service
+spec:
+  type: NodePort
+  selector:
+    app: gla-portal-deployment
+  ports:
+    - protocol: TCP
+      port: 80
+      targetPort: 80
+
